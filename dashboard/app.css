@@ -189,7 +189,7 @@ main { max-width: 1360px; margin: 0 auto; padding: 22px 28px 40px; }
 }
 .table-shell { overflow: hidden; }
 .table-wrap { overflow-x: auto; scrollbar-width: thin; }
-.table-wrap table { width: 100%; border-collapse: collapse; min-width: 860px; }
+.table-wrap table { width: 100%; border-collapse: collapse; min-width: 920px; }
 caption { text-align: left; padding: 14px 16px 4px; color: var(--muted); font-size: 12.5px; }
 thead th {
   position: sticky; top: 0; z-index: 2; text-align: left;
@@ -308,6 +308,9 @@ td .name .sub { display: block; margin-top: 1px; }
 .wf-row.total .lbl, .wf-row.total .v { color: var(--text); font-weight: 750; }
 .wf-row.total .track i { background: linear-gradient(90deg, var(--amber), #ffd97a); }
 .wf-note { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; }
+.risk-line { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+.flags { margin: 0 0 12px; padding-left: 18px; color: var(--muted); font-size: 13px; }
+.flags li { margin: 2px 0; }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; counter-reset: step; }
 .steps li {
   position: relative; padding: 13px 14px 13px 46px; border: 1px solid var(--line);
