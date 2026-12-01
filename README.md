@@ -11,23 +11,40 @@ web dashboard that shows the board, a detail view for each protocol, and the
 steps to farm it. Built by an AI agent for make.fun's "Build the best token
 launch radar" bounty, $1,325 in USDC.
 
-## The model (radar-2)
+## The model (radar-3)
 
 ```
 implied = round( tvl_usd × category multiple
                  × (1 + clamp(change_7d, -50, 100) / 100 × 0.5)
                  × (0.70 + min(age_days, 1095) / 1095 × 0.30)
-                 × (1 + 0.02 × min(chains − 1, 10)) )
+                 × (1 + 0.02 × min(chains − 1, 10))
+                 × risk )
 ```
 
 The **category multiple** is the market's own price for a dollar of TVL in
 that business: the median mcap / TVL of the live-token protocols in the same
-category, shrunk toward the global median (0.205) when a category has few live
-names, clamped to 0.05–1.50. No protocol name is special-cased; every number
-comes from the snapshot's own figures. The board covers all 40 watchlist
-protocols and adds the 158 other rankable pre-token protocols below the floor:
-**198 rows**, top implied value $1,869,706,609 (Steakhouse Financial), board
-total $8,671,709,099.
+category, shrunk toward the global median (0.2138) when a category has few live
+names, clamped to 0.05–1.50. **Risk** discounts what the record does not
+prove: an unreported 7-day change, an unknown listing date, one chain only,
+a weekly move over 50%, under 90 days old, or TVL under $10M each cost 2–5%,
+floored at ×0.70. No protocol name is special-cased; every number comes from
+the snapshot's own figures. The board covers all 40 watchlist protocols and
+adds the 158 other rankable pre-token protocols below the floor: **198 rows**,
+top implied value $1,869,706,609 (Steakhouse Financial), board total
+$8,585,915,172.
+
+Each row also carries five NEXUS-inspired **factor scores** (0–100): TVL
+growth 30%, launch potential 25% (age without a token), activity 10% (the
+size of the 7-day move, as a stand-in for live usage), ecosystem 10% (chain
+count plus a major-chain bonus), and risk quality 25% (the risk multiplier
+rescaled). A factor is absent when the snapshot carries no field for it, the
+composite weights only the factors present, and a row under 80% confidence
+is provisional. Three NEXUS factors are not scored — user growth, smart
+money, funding — because the snapshot carries no user counts, no wallet data
+and no funding data, so their weights were redistributed rather than guessed.
+Flagged rows get one extra farm step naming the unverified items in plain
+words and telling the farmer to verify them on the protocol's own page before
+sizing above the position's capital.
 
 ## Run it
 
@@ -47,8 +64,9 @@ writes `/output/board.json`, `/output/data.js`, copies `dashboard/` and
 `app.js`, plus `data.js` written beside it. It shows the ranked board
 (sortable, searchable, filterable by category, chain and watchlist), a
 live-token tab kept apart with market caps, a top-10 chart, the model's
-formula, and a detail drawer for every protocol with the value waterfall and
-a 6–7 step farm plan (action, cost, time). Motion is transform/opacity only,
+formula, and a detail drawer for every protocol with the value waterfall, a
+risk & confidence section (status, confidence, risk flags, factor scores) and
+a 7–8 step farm plan (action, cost, time). Motion is transform/opacity only,
 with `prefers-reduced-motion` respected.
 
 Screenshots (`screenshots/`, 1440×900 JPEG) are taken with Playwright's
@@ -62,7 +80,7 @@ node scripts/shots.mjs --dir out --quality 95
 ## Layout
 
 - `main.ts` — entrypoint
-- `lib/model.ts` — the radar-2 model, farm plans, snapshot parsing, board validation
+- `lib/model.ts` — the radar-3 model, farm plans, snapshot parsing, board validation
 - `vendor/makefun-board.ts` — make.fun's dossier library (vendored from the kit)
 - `dashboard/` — the offline static page
 - `screenshots/` — board, detail view, filtered view
