@@ -1,4 +1,4 @@
-// Token Radar (radar-2) — the entrypoint.
+// Token Radar (radar-3) — the entrypoint.
 //
 // Reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>),
 // scores every pre-token protocol with the model in lib/model.ts, writes the
