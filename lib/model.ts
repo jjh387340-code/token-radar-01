@@ -1,10 +1,10 @@
-// Token Radar — the value model (radar-2).
+// Token Radar — the value model (radar-3).
 //
 // One sealed DefiLlama snapshot in, one ranked board out. Every number below is
 // derived from the snapshot's own figures; no protocol name is ever special-cased
 // and no row is hand-picked.
 //
-//   implied value = tvl_usd x category multiple x growth x maturity x breadth
+//   implied value = tvl_usd x category multiple x growth x maturity x breadth x risk
 //
 //   category multiple  the market's own price for a dollar of TVL in this
 //                      protocol's category: the median mcap/TVL of the live-token
@@ -22,6 +22,28 @@
 //                      launch is overdue; an unknown listing date uses 365 days.
 //   breadth            1 + 0.02 x min(chains - 1, 10) — a protocol live on more
 //                      chains reaches more farmers, capped at +20%.
+//   risk               a discount for what the record does not prove: an
+//                      unreported 7-day change, an unknown listing date, a
+//                      single chain, a move over 50% in a week, under 90 days
+//                      of age, or TVL under $10M each cost 2–5%, floored at
+//                      x0.70. A clean record keeps the full value.
+//
+//   factor scores      five 0–100 scores, NEXUS-inspired, weighted into one
+//                      composite: TVL growth 30%, launch potential 25%,
+//                      activity 10%, ecosystem 10%, risk quality 25%. A factor
+//                      is absent when the snapshot carries no field for it, and
+//                      the composite is then weighted over the factors present;
+//                      confidence is the share of the weight present, and a row
+//                      under 80% confidence is provisional. Three NEXUS factors
+//                      are NOT scored — user growth, smart money, funding —
+//                      because the snapshot carries no user counts, no wallet
+//                      data and no funding data, so their weights were
+//                      redistributed to TVL growth, launch potential and risk
+//                      quality rather than guessed from a proxy that does not
+//                      exist. Activity is a proxy from |change_7d| (movement is
+//                      live usage), launch potential from age without a token,
+//                      and ecosystem from chain count plus a major chain
+//                      (Ethereum, Solana or Base).
 //
 // The board ranks every protocol the snapshot records as pre-token (no market
 // cap, no CoinGecko id, no symbol) that is not a wrapped, staked or bridged
@@ -70,6 +92,22 @@ export interface ModelConstants {
   shrink_prior: number;
   breadth_step: number;
   breadth_cap: number;
+  risk_floor: number;
+  risk_growth_unverified: number;
+  risk_age_unknown: number;
+  risk_single_chain: number;
+  risk_extreme_move: number;
+  risk_too_young: number;
+  risk_small_tvl: number;
+  risk_extreme_pct: number;
+  risk_young_days: number;
+  risk_small_tvl_usd: number;
+  weight_tvl_growth: number;
+  weight_launch_potential: number;
+  weight_activity: number;
+  weight_ecosystem: number;
+  weight_risk_quality: number;
+  confidence_ready: number;
 }
 
 export const MODEL: ModelConstants = {
@@ -85,10 +123,26 @@ export const MODEL: ModelConstants = {
   shrink_prior: 5,
   breadth_step: 0.02,
   breadth_cap: 10,
+  risk_floor: 0.7,
+  risk_growth_unverified: 0.97,
+  risk_age_unknown: 0.95,
+  risk_single_chain: 0.97,
+  risk_extreme_move: 0.95,
+  risk_too_young: 0.95,
+  risk_small_tvl: 0.98,
+  risk_extreme_pct: 50,
+  risk_young_days: 90,
+  risk_small_tvl_usd: 10_000_000,
+  weight_tvl_growth: 0.3,
+  weight_launch_potential: 0.25,
+  weight_activity: 0.1,
+  weight_ecosystem: 0.1,
+  weight_risk_quality: 0.25,
+  confidence_ready: 80,
 };
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-2';
+export const MODEL_VERSION = 'radar-3';
 
 /** How many live-token protocols the Live tab carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -116,6 +170,18 @@ export interface BoardRow {
     growth_multiplier: number;
     maturity_multiplier: number;
     breadth_multiplier: number;
+    risk_multiplier: number;
+    risk_flags: string[];
+    factors: {
+      tvl_growth: number | null;
+      launch_potential: number | null;
+      activity: number | null;
+      ecosystem: number;
+      risk_quality: number;
+    };
+    composite: number;
+    confidence: number;
+    status: 'ready' | 'provisional';
     age_days: number | null;
   };
   farm_steps: string[];
@@ -137,6 +203,18 @@ export interface RadarRow {
   growth_multiplier: number;
   maturity_multiplier: number;
   breadth_multiplier: number;
+  risk_multiplier: number;
+  risk_flags: string[];
+  factors: {
+    tvl_growth: number | null;
+    launch_potential: number | null;
+    activity: number | null;
+    ecosystem: number;
+    risk_quality: number;
+  };
+  composite: number;
+  confidence: number;
+  status: 'ready' | 'provisional';
   watchlist: boolean;
 }
 
@@ -231,13 +309,121 @@ export function categoryMultiples(protocols: SnapshotProtocol[], model: ModelCon
   return { byCategory, global };
 }
 
-/** The five factors and the implied value one protocol gets under `model`. */
+/** What the record does not prove about one protocol, and what it costs. */
+export interface RiskAssessment {
+  flags: string[];
+  multiplier: number;
+}
+
+/**
+ * The risk engine: one flag and one discount per unverified, stale or
+ * suspicious field, the product floored at `risk_floor`. Every flag is a
+ * plain fact about the snapshot's own fields — nothing is inferred about a
+ * protocol beyond what its record does or does not carry.
+ */
+export function riskFor(p: SnapshotProtocol, age: number | null, model: ModelConstants): RiskAssessment {
+  const flags: string[] = [];
+  let m = 1;
+  if (p.change_7d === null) {
+    flags.push('growth-unverified');
+    m *= model.risk_growth_unverified;
+  }
+  if (p.listed_at === null) {
+    flags.push('age-unknown');
+    m *= model.risk_age_unknown;
+  }
+  if (p.chains.length === 1) {
+    flags.push('single-chain');
+    m *= model.risk_single_chain;
+  }
+  if (p.change_7d !== null && Math.abs(p.change_7d) > model.risk_extreme_pct) {
+    flags.push('extreme-move');
+    m *= model.risk_extreme_move;
+  }
+  if (age !== null && age < model.risk_young_days) {
+    flags.push('too-young');
+    m *= model.risk_too_young;
+  }
+  if (p.tvl_usd < model.risk_small_tvl_usd) {
+    flags.push('small-tvl');
+    m *= model.risk_small_tvl;
+  }
+  return { flags, multiplier: Math.max(model.risk_floor, m) };
+}
+
+/** The five factor scores (0–100), each null when the snapshot carries no field for it. */
+export interface FactorScores {
+  tvl_growth: number | null;
+  launch_potential: number | null;
+  activity: number | null;
+  ecosystem: number;
+  risk_quality: number;
+}
+
+/** The chains that count as a major ecosystem for the ecosystem factor. */
+const MAJOR_CHAINS = new Set(['Ethereum', 'Solana', 'Base']);
+
+/**
+ * The NEXUS-inspired factor scores. TVL growth maps the clamped 7-day change
+ * linearly to 0–100; launch potential is age without a token over 1095 days;
+ * activity is the size of the 7-day move, capped at 50%, as a stand-in for
+ * live usage; ecosystem is chain count plus a major-chain bonus; risk quality
+ * rescales the risk multiplier to 0–100. The composite weights only the
+ * factors present; confidence is the share of the weight present, and a row
+ * under `confidence_ready` is provisional.
+ */
+export function factorScores(
+  p: SnapshotProtocol,
+  age: number | null,
+  riskMultiplier: number,
+  model: ModelConstants,
+): { factors: FactorScores; composite: number; confidence: number; status: 'ready' | 'provisional' } {
+  const growth = p.change_7d === null ? null : ((Math.min(model.growth_cap, Math.max(model.growth_floor, p.change_7d)) - model.growth_floor) / (model.growth_cap - model.growth_floor)) * 100;
+  const launch = age === null ? null : (Math.min(Math.max(age, 0), model.maturity_days) / model.maturity_days) * 100;
+  const activity = p.change_7d === null ? null : (Math.min(Math.abs(p.change_7d), model.risk_extreme_pct) / model.risk_extreme_pct) * 100;
+  const n = p.chains.length;
+  let ecosystem = n <= 1 ? 30 : n === 2 ? 55 : n === 3 ? 70 : n <= 5 ? 85 : 100;
+  if (p.chains.some((c) => MAJOR_CHAINS.has(c))) ecosystem = Math.min(100, ecosystem + 10);
+  const riskQuality = ((riskMultiplier - model.risk_floor) / (1 - model.risk_floor)) * 100;
+  const factors: FactorScores = { tvl_growth: growth, launch_potential: launch, activity, ecosystem, risk_quality: riskQuality };
+  const weighted: [number | null, number][] = [
+    [growth, model.weight_tvl_growth],
+    [launch, model.weight_launch_potential],
+    [activity, model.weight_activity],
+    [ecosystem, model.weight_ecosystem],
+    [riskQuality, model.weight_risk_quality],
+  ];
+  let num = 0;
+  let den = 0;
+  for (const [score, w] of weighted) {
+    if (score === null) continue;
+    num += w * score;
+    den += w;
+  }
+  const composite = den > 0 ? num / den : 0;
+  const confidence = den * 100;
+  return { factors, composite, confidence, status: confidence < model.confidence_ready ? 'provisional' : 'ready' };
+}
+
+/** The six factors and the implied value one protocol gets under `model`. */
 export function impliedValue(
   protocol: SnapshotProtocol,
   asOf: string,
   model: ModelConstants,
   multiple: number,
-): { implied: number; growthPct: number; growthMult: number; maturityMult: number; breadthMult: number; age: number | null } {
+): {
+  implied: number;
+  growthPct: number;
+  growthMult: number;
+  maturityMult: number;
+  breadthMult: number;
+  risk: RiskAssessment;
+  factors: FactorScores;
+  composite: number;
+  confidence: number;
+  status: 'ready' | 'provisional';
+  age: number | null;
+} {
   const age = ageDays(asOf, protocol.listed_at);
   const rawGrowth = finite(protocol.change_7d, 0);
   const growthPct = Math.min(model.growth_cap, Math.max(model.growth_floor, rawGrowth));
@@ -245,8 +431,10 @@ export function impliedValue(
   const ageForModel = age ?? model.unknown_age_days;
   const maturityMult = model.maturity_floor + (Math.min(Math.max(ageForModel, 0), model.maturity_days) / model.maturity_days) * model.maturity_range;
   const breadthMult = 1 + model.breadth_step * Math.min(Math.max(protocol.chains.length - 1, 0), model.breadth_cap);
-  const implied = Math.max(1, Math.round(protocol.tvl_usd * multiple * growthMult * maturityMult * breadthMult));
-  return { implied, growthPct, growthMult, maturityMult, breadthMult, age };
+  const risk = riskFor(protocol, age, model);
+  const scored = factorScores(protocol, age, risk.multiplier, model);
+  const implied = Math.max(1, Math.round(protocol.tvl_usd * multiple * growthMult * maturityMult * breadthMult * risk.multiplier));
+  return { implied, growthPct, growthMult, maturityMult, breadthMult, risk, factors: scored.factors, composite: scored.composite, confidence: scored.confidence, status: scored.status, age };
 }
 
 /** DefiLlama's version-marker rule: a name ending in a release is a pool of another protocol. */
@@ -331,13 +519,24 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
   return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open.`;
 }
 
+/** Each risk flag in the plain words the farm plan uses. */
+export const RISK_PHRASES: Record<string, string> = {
+  'growth-unverified': 'its 7-day change is not reported',
+  'age-unknown': 'its listing date is not in the record',
+  'single-chain': 'it runs on one chain only',
+  'extreme-move': 'its 7-day move is unusually large',
+  'too-young': 'it is under 90 days old',
+  'small-tvl': 'its TVL is under $10M',
+};
+
 /**
- * A protocol's farm plan: seven steps, each an action with a cost and a time.
+ * A protocol's farm plan: seven steps, each an action with a cost and a time,
+ * plus one risk-aware step when the record leaves something unverified.
  * Derived from the protocol's own record (category, chains, TVL, age), never
  * from a hand-written list of names. The second chain, when there is one, gets
  * its own step: activity on two chains is two footprints, not one.
  */
-export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
+export function farmSteps(p: SnapshotProtocol, age: number | null, model: ModelConstants = MODEL): FarmStep[] {
   const chain = chainOf(p);
   const capital = capitalFor(p);
   const hold = holdDaysFor(age);
@@ -372,6 +571,17 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       cost: `the $${capital} stays in the position`,
       time: `${hold} days`,
     },
+  );
+  const risk = riskFor(p, age, model);
+  if (risk.flags.length > 0) {
+    const items = risk.flags.map((f) => RISK_PHRASES[f] ?? f).join('; ');
+    steps.push({
+      text: `Check the record before sizing up: ${items}. Verify each one on the protocol's own page before putting in more than this position's capital.`,
+      cost: 'no fee to check',
+      time: '10 minutes',
+    });
+  }
+  steps.push(
     {
       text: `Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes.`,
       cost: 'no fee to check, and never pay to claim',
@@ -437,6 +647,18 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
       growth_multiplier: round4(s.growthMult),
       maturity_multiplier: round4(s.maturityMult),
       breadth_multiplier: round4(s.breadthMult),
+      risk_multiplier: round4(s.risk.multiplier),
+      risk_flags: s.risk.flags,
+      factors: {
+        tvl_growth: s.factors.tvl_growth === null ? null : round4(s.factors.tvl_growth),
+        launch_potential: s.factors.launch_potential === null ? null : round4(s.factors.launch_potential),
+        activity: s.factors.activity === null ? null : round4(s.factors.activity),
+        ecosystem: round4(s.factors.ecosystem),
+        risk_quality: round4(s.factors.risk_quality),
+      },
+      composite: round4(s.composite),
+      confidence: round4(s.confidence),
+      status: s.status,
       age_days: s.age,
     },
     farm_steps: farmSteps(s.p, s.age).map(stepText),
@@ -479,6 +701,12 @@ export function radarRow(row: BoardRow): RadarRow {
     growth_multiplier: row.model.growth_multiplier,
     maturity_multiplier: row.model.maturity_multiplier,
     breadth_multiplier: row.model.breadth_multiplier,
+    risk_multiplier: row.model.risk_multiplier,
+    risk_flags: row.model.risk_flags,
+    factors: row.model.factors,
+    composite: row.model.composite,
+    confidence: row.model.confidence,
+    status: row.model.status,
     watchlist: row.watchlist,
   };
 }
