@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Token Radar: pre-token protocols ranked by implied launch value, with a farm plan for each.">
+<title>Token Radar — pre-token protocols, ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#board-region">Skip to the board</a>
+<div id="app" aria-busy="true">
+  <header class="top" id="top">
+    <div class="brand">
+      <span class="radar-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="brand-name">Token Radar</span>
+      <span class="brand-sub">pre-token protocol index</span>
+    </div>
+    <div class="top-meta" id="top-meta"></div>
+  </header>
+
+  <section class="hero" id="hero" aria-label="Summary">
+    <div class="hero-copy">
+      <p class="eyebrow">Sealed snapshot · <span id="as-of">—</span></p>
+      <h1>The protocols still waiting<br>for their token.</h1>
+      <p class="lede">Every protocol below records no token — no market cap, no CoinGecko id,
+      no symbol — and is not a wrapped, staked or bridged product of a token that
+      already trades. The radar ranks them by what a launch would be worth if the
+      market priced it the way it prices the tokens already trading in the same
+      business. Each row carries the steps to farm it.</p>
+      <div class="stats" id="stats"></div>
+    </div>
+    <div class="hero-chart" aria-label="Top ten by implied value">
+      <div class="chart-head">
+        <h2>Top 10 by implied value</h2>
+        <span class="sub" id="chart-total"></span>
+      </div>
+      <ol class="bars" id="top-bars"></ol>
+    </div>
+  </section>
+
+  <div class="controls" id="controls" role="search">
+    <div class="field grow">
+      <label for="q">Search</label>
+      <input type="search" id="q" placeholder="Search name, slug, category or chain…" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="category">Category</label>
+      <select id="category"></select>
+    </div>
+    <div class="field">
+      <label for="chain">Chain</label>
+      <select id="chain"></select>
+    </div>
+    <div class="field">
+      <label id="scope-label">Scope</label>
+      <div class="tabs" role="group" aria-labelledby="scope-label">
+        <button type="button" id="tab-pre" aria-pressed="true">Pre-token</button>
+        <button type="button" id="tab-live" aria-pressed="false">Live token</button>
+      </div>
+    </div>
+    <label class="watch-toggle"><input type="checkbox" id="watch-only"> <span>Watchlist only</span></label>
+  </div>
+
+  <main id="board-region" tabindex="-1">
+    <div class="board-head">
+      <h2 id="board-title">The board</h2>
+      <span class="count" id="row-count" aria-live="polite"></span>
+    </div>
+    <div class="panel table-shell" id="table-shell">
+      <div class="table-wrap" id="table-wrap"></div>
+    </div>
+    <section class="panel model" id="model-panel" aria-label="How implied value is computed"></section>
+    <p class="fineprint" id="fineprint"></p>
+  </main>
+</div>
+
+<div class="backdrop" id="backdrop" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden></aside>
+
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
