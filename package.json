@@ -1,0 +1,1 @@
+{"name":"token-radar","private":true,"type":"module","scripts":{"build":"node main.ts","shots":"node scripts/shots.mjs","gate":"node scripts/check-gate.mjs"},"dependencies":{"playwright-core":"^1.65.1"}}
